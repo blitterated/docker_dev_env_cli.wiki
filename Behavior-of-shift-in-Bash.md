@@ -31,7 +31,7 @@ Invoke it with a series of arguments:
 bash shifty.sh the quick brown fox
 ```
 
-And here's the result show in the value in `$@` and `$1`:
+And here's the result showing the value in `$@` and `$1`:
 
 ```
 $@:  the quick brown fox
