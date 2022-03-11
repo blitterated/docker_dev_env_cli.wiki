@@ -164,8 +164,22 @@ Here's the events as reported by `docker events`
 Here's the JSON payload we need to create an exec instance with the command we want to run.
 
 ```json
-{"AttachStdin": false, "AttachStdout": true, "AttachStderr": true, "DetachKeys": "ctrl-p,ctrl-q", "Tty": false, "Cmd": [ "bash", "-c",  "'export PATH=/command:${PATH}; env'" ]}
+{"AttachStdin": false, "AttachStdout": true, "AttachStderr": true, "DetachKeys": "ctrl-p,ctrl-q", "Tty": false, "Cmd": [ "bash", "-c",  "export PATH=/command:${PATH}; env" ]}
 ```
+
+Take note of the `Cmd` array above:
+
+`[ "bash", "-c",  "export PATH=/command:${PATH}; env" ]`
+
+ Following the JSON form for Dockerfile's `CMD`, we have `[ command, arg1, arg2 ]`. 
+
+In this case:
+
+* command is `bash`
+* arg1 is `-c`
+* arg2 is the entirety of commands we want to pass to the new `bash` instance
+
+
 
 These were helpful for trouble shooting requests.
 
@@ -175,7 +189,7 @@ These were helpful for trouble shooting requests.
 This one didn't work. `${PATH}` got interpolated in the local shell.
 
 ```sh
-#curl -i -XPOST --unix-socket /var/run/docker.sock -d "{\"AttachStdin\": false, \"AttachStdout\": true, \"AttachStderr\": true, \"DetachKeys\": \"ctrl-p,ctrl-q\", \"Tty\": false, \"Cmd\": [ \"bash\", \"-c\",  \"'export PATH=/command:${PATH}; env'\" ]}" -H "Content-Type: application/json" "http://localhost/containers/ec2832e8d244ad1954fa877f33de503f949c9e59f6768ce49494245a58866b0a/exec"
+#curl -i -XPOST --unix-socket /var/run/docker.sock -d "{\"AttachStdin\": false, \"AttachStdout\": true, \"AttachStderr\": true, \"DetachKeys\": \"ctrl-p,ctrl-q\", \"Tty\": false, \"Cmd\": [ \"bash\", \"-c\",  \"export PATH=/command:${PATH}; env\" ]}" -H "Content-Type: application/json" "http://localhost/containers/ec2832e8d244ad1954fa877f33de503f949c9e59f6768ce49494245a58866b0a/exec"
 ```
 
 This one worked fine.
