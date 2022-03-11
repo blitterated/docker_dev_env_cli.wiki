@@ -283,3 +283,9 @@ Here's the output.
   "Pid": 0
 }
 ```
+
+# References
+
+* [docker events](https://docs.docker.com/engine/reference/commandline/events/)
+* [Proposal: additional logging options for docker exec #8662](https://github.com/moby/moby/issues/8662)
+* [docker docs: Exec](https://docs.docker.com/engine/api/v1.41/#tag/Exec)
