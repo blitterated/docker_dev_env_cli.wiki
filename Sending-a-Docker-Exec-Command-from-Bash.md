@@ -400,14 +400,14 @@ _=/usr/bin/env
 
 ### Try another one
 
-Let's make another one, but capture the Exec Id in a variable. We'll silence the extra info by removing `-i` and adding `-s` to `curl`.
+Let's make another one, but capture the Exec Id in a variable. We'll silence the extra info by removing `-i` and adding `-s` to `curl`. We'll also need `-r` for `jq` to remove double quotes from `Id`.
 
 ```sh
 EXEC_ID=$(curl -s -XPOST --unix-socket /var/run/docker.sock -d '{"AttachStdin": false, "AttachStdout": true, "AttachStderr": true, "DetachKeys": "ctrl-p,ctrl-q", "Tty": false, "Cmd": [ "bash", "-c",  "export PATH=/command:${PATH}; env" ]}' -H "Content-Type: application/json" "http://localhost/containers/${DDE_ID}/exec" | jq -r ".Id")
 echo $EXEC_ID
 ```
 
-Now run it. We'll also need `-r` for `jq` to remove double quotes from `Id`.
+Now run it.
 
 ```sh
 curl -s -XPOST --output - --unix-socket /var/run/docker.sock -d '{"Detach": false, "Tty": false}' -H "Content-Type: application/json" "http://localhost/exec/${EXEC_ID}/start"
