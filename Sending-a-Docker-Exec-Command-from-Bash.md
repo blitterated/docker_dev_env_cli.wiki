@@ -11,16 +11,43 @@ Many of the experiments are based on an early version of the `dde` command in th
 
 Also, there was an `echo` statement to dump out the command string being passed to `docker exec`. Those lines start with `EXEC_CMD: `.
 
+On the first pass of this article, I wasn't even considering using `curl`, but around the 3rd or 4th pass, I realized I could use the Exec Instance ID from the Docker Event logs to query for more detailed information about the Exec Instance. This allowed me to see how the command was prepared.
+
+## Prepartion
+
+Start a generic DDE container with the `dde` command in its project directory. Capture its ID in a variable. 
+
+This assumes that a DDE docker image has already been built, and the docker daemon is running.
+
+```sh
+DDE_ID=$(./dde start dde)
+echo $DDE_ID
+```
+
+Output:
+
+```
+216e626bf60550b9d9fc0ca28051d673f24ea3f277ebc71ccc82ea5a77452960
+```
+
+Here's the events as reported by `docker events`
+
+```
+2022-03-11T16:48:24.631674600-06:00 container create 216e626bf60550b9d9fc0ca28051d673f24ea3f277ebc71ccc82ea5a77452960 (image=dde, name=stupefied_swartz)
+2022-03-11T16:48:24.690127800-06:00 network connect 174c92023d626677890e86343470ef750dcf969d88683b41da7f619b90213d4d (container=216e626bf60550b9d9fc0ca28051d673f24ea3f277ebc71ccc82ea5a77452960, name=bridge, type=bridge)
+2022-03-11T16:48:26.677388200-06:00 container start 216e626bf60550b9d9fc0ca28051d673f24ea3f277ebc71ccc82ea5a77452960 (image=dde, name=stupefied_swartz)
+```
+
 ## A working example from the command line
 
 ```sh
-docker exec ec2832e8d244ad1954fa877f33de503f949c9e59f6768ce49494245a58866b0a bash -c 'export PATH=/command:${PATH}; env'
+docker exec $DDE_ID bash -c 'export PATH=/command:${PATH}; env'
 ```
 
 Here's the output.
 
 ```
-HOSTNAME=ec2832e8d244
+HOSTNAME=216e626bf605
 PWD=/root
 HOME=/root
 SHLVL=1
@@ -31,14 +58,33 @@ _=/usr/bin/env
 Here's the events as reported by `docker events`
 
 ```
-2022-03-10T14:58:44.112109700-06:00 container exec_create: bash -c export PATH=/command:${PATH}; env ec2832e8d244ad1954fa877f33de503f949c9e59f6768ce49494245a58866b0a (execID=190378aaf466703d0ecca7d06f592e078567796fe66551d9effb9ca093531f80, image=dde, name=nervous_leavitt)
-2022-03-10T14:58:44.127879400-06:00 container exec_start: bash -c export PATH=/command:${PATH}; env ec2832e8d244ad1954fa877f33de503f949c9e59f6768ce49494245a58866b0a (execID=190378aaf466703d0ecca7d06f592e078567796fe66551d9effb9ca093531f80, image=dde, name=nervous_leavitt)
-2022-03-10T14:58:44.188935200-06:00 container exec_die ec2832e8d244ad1954fa877f33de503f949c9e59f6768ce49494245a58866b0a (execID=190378aaf466703d0ecca7d06f592e078567796fe66551d9effb9ca093531f80, exitCode=0, image=dde, name=nervous_leavitt)
+2022-03-11T17:03:20.990915800-06:00 container exec_create: bash -c export PATH=/command:${PATH}; env 216e626bf60550b9d9fc0ca28051d673f24ea3f277ebc71ccc82ea5a77452960 (execID=22429260c252a1c8461ad22ef34e2105e2c722504b836e713041e445a600cfeb, image=dde, name=stupefied_swartz)
+2022-03-11T17:03:21.005790500-06:00 container exec_start: bash -c export PATH=/command:${PATH}; env 216e626bf60550b9d9fc0ca28051d673f24ea3f277ebc71ccc82ea5a77452960 (execID=22429260c252a1c8461ad22ef34e2105e2c722504b836e713041e445a600cfeb, image=dde, name=stupefied_swartz)
+2022-03-11T17:03:21.068411700-06:00 container exec_die 216e626bf60550b9d9fc0ca28051d673f24ea3f277ebc71ccc82ea5a77452960 (execID=22429260c252a1c8461ad22ef34e2105e2c722504b836e713041e445a600cfeb, exitCode=0, image=dde, name=stupefied_swartz)
+```
+
+Grab the execID from the events log above, and take a look at the ProcessConfig for the Exec instance.
+
+```sh
+EXEC_ID=22429260c252a1c8461ad22ef34e2105e2c722504b836e713041e445a600cfeb
+curl -s -XGET --unix-socket /var/run/docker.sock "http://localhost/exec/${EXEC_ID}/json" | jq '.ProcessConfig'
+```
+
+```json
+{
+  "tty": false,
+  "entrypoint": "bash",
+  "arguments": [
+    "-c",
+    "export PATH=/command:${PATH}; env"
+  ],
+  "privileged": false
+}
 ```
 
 ## A failed example from inside a script using the same single quotes in the above example.
 
-Relevant lines in the script:
+Relevant lines in the `command/exec` script:
 
 ```sh
 DOCKER_PATH='export PATH=/command:${PATH}'
@@ -62,10 +108,33 @@ PATH=/command:${PATH};: -c: line 1: syntax error: unexpected end of file
 Here's the events as reported by `docker events`
 
 ```
-2022-03-10T14:57:37.739726700-06:00 container exec_create: bash -c 'export PATH=/command:${PATH}; env' ec2832e8d244ad1954fa877f33de503f949c9e59f6768ce49494245a58866b0a (execID=8523207ab15c5f985b545dd7284aeedb124203439f46c6efcd6a111395e904b0, image=dde, name=nervous_leavitt)
-2022-03-10T14:57:37.754013500-06:00 container exec_start: bash -c 'export PATH=/command:${PATH}; env' ec2832e8d244ad1954fa877f33de503f949c9e59f6768ce49494245a58866b0a (execID=8523207ab15c5f985b545dd7284aeedb124203439f46c6efcd6a111395e904b0, image=dde, name=nervous_leavitt)
-2022-03-10T14:57:37.813063000-06:00 container exec_die ec2832e8d244ad1954fa877f33de503f949c9e59f6768ce49494245a58866b0a (execID=8523207ab15c5f985b545dd7284aeedb124203439f46c6efcd6a111395e904b0, exitCode=1, image=dde, name=nervous_leavitt)
+2022-03-11T17:10:44.055304300-06:00 container exec_create: bash -c 'export PATH=/command:${PATH}; env' 216e626bf60550b9d9fc0ca28051d673f24ea3f277ebc71ccc82ea5a77452960 (execID=0c19c23bac60423ca8c4969e18219bfc99969df54f81e9a762314424e1885bed, image=dde, name=stupefied_swartz)
+2022-03-11T17:10:44.069961400-06:00 container exec_start: bash -c 'export PATH=/command:${PATH}; env' 216e626bf60550b9d9fc0ca28051d673f24ea3f277ebc71ccc82ea5a77452960 (execID=0c19c23bac60423ca8c4969e18219bfc99969df54f81e9a762314424e1885bed, image=dde, name=stupefied_swartz)
+2022-03-11T17:10:44.136292000-06:00 container exec_die 216e626bf60550b9d9fc0ca28051d673f24ea3f277ebc71ccc82ea5a77452960 (execID=0c19c23bac60423ca8c4969e18219bfc99969df54f81e9a762314424e1885bed, exitCode=1, image=dde, name=stupefied_swartz)
 ```
+
+Grab the execID from the events log above, and take a look at the ProcessConfig for the Exec instance.
+
+```sh
+EXEC_ID=0c19c23bac60423ca8c4969e18219bfc99969df54f81e9a762314424e1885bed
+curl -s -XGET --unix-socket /var/run/docker.sock "http://localhost/exec/${EXEC_ID}/json" | jq '.ProcessConfig'
+```
+
+```json
+{
+  "tty": true,
+  "entrypoint": "bash",
+  "arguments": [
+    "-c",
+    "'export",
+    "PATH=/command:${PATH};",
+    "env'"
+  ],
+  "privileged": false
+}
+```
+
+Yuck! The arguments to `bash` were simply split on spaces. `"'export"` and `"env'"` each have a lonely single quote in them. Now the "unexpected EOF" and "syntax error" messages make sense.
 
 ## A failed example from inside a script without using single quotes and escaping the "$" in "${PATH}".
 
@@ -87,7 +156,7 @@ Here's the output. The single quotes are gone, but now it appears that `export` 
 ```
 EXEC_CMD: bash -c export PATH=/command:\${PATH}; env
 declare -x HOME="/root"
-declare -x HOSTNAME="ec2832e8d244"
+declare -x HOSTNAME="216e626bf605"
 declare -x OLDPWD
 declare -x PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 declare -x PWD="/root"
@@ -98,9 +167,39 @@ declare -x TERM="xterm"
 Here's the events as reported by `docker events`
 
 ```
-2022-03-10T15:04:23.955484400-06:00 container exec_create: bash -c export PATH=/command:\${PATH}; env ec2832e8d244ad1954fa877f33de503f949c9e59f6768ce49494245a58866b0a (execID=dbfb7e33619038308c36601ca8102299d2f06c4a95107f08af0976904d49f3e3, image=dde, name=nervous_leavitt)
-2022-03-10T15:04:23.969984300-06:00 container exec_start: bash -c export PATH=/command:\${PATH}; env ec2832e8d244ad1954fa877f33de503f949c9e59f6768ce49494245a58866b0a (execID=dbfb7e33619038308c36601ca8102299d2f06c4a95107f08af0976904d49f3e3, image=dde, name=nervous_leavitt)
-2022-03-10T15:04:24.024787200-06:00 container exec_die ec2832e8d244ad1954fa877f33de503f949c9e59f6768ce49494245a58866b0a (execID=dbfb7e33619038308c36601ca8102299d2f06c4a95107f08af0976904d49f3e3, exitCode=0, image=dde, name=nervous_leavitt)
+2022-03-11T17:17:03.580297100-06:00 container exec_create: bash -c export PATH=/command:\${PATH}; env 216e626bf60550b9d9fc0ca28051d673f24ea3f277ebc71ccc82ea5a77452960 (execID=9b60e180754a946927f991e4062b8fbe6ff096ccf109d56967dac1532cb2e8b1, image=dde, name=stupefied_swartz)
+2022-03-11T17:17:03.595046500-06:00 container exec_start: bash -c export PATH=/command:\${PATH}; env 216e626bf60550b9d9fc0ca28051d673f24ea3f277ebc71ccc82ea5a77452960 (execID=9b60e180754a946927f991e4062b8fbe6ff096ccf109d56967dac1532cb2e8b1, image=dde, name=stupefied_swartz)
+2022-03-11T17:17:03.662030300-06:00 container exec_die 216e626bf60550b9d9fc0ca28051d673f24ea3f277ebc71ccc82ea5a77452960 (execID=9b60e180754a946927f991e4062b8fbe6ff096ccf109d56967dac1532cb2e8b1, exitCode=0, image=dde, name=stupefied_swartz)
+```
+
+Grab the execID from the events log above, and take a look at the ProcessConfig for the Exec instance.
+
+```sh
+EXEC_ID=9b60e180754a946927f991e4062b8fbe6ff096ccf109d56967dac1532cb2e8b1
+curl -s -XGET --unix-socket /var/run/docker.sock "http://localhost/exec/${EXEC_ID}/json" | jq '.ProcessConfig'
+```
+
+```json
+{
+  "tty": true,
+  "entrypoint": "bash",
+  "arguments": [
+    "-c",
+    "export",
+    "PATH=/command:\\${PATH};",
+    "env"
+  ],
+  "privileged": false
+}
+```
+
+We can guess why it looks like `export` is being run with no arguments. I bet if `"arguments"` looked like below it would have worked. In fact, that's exactly what `"arguments"` looked like in the original working example.
+
+```json
+  "arguments": [
+    "-c",
+    "export PATH=/command:\\${PATH}; env"
+  ],
 ```
 
 ## A failed example from inside a script without using single quotes or escaping the "$" in "${PATH}".
@@ -123,7 +222,7 @@ Here's the output.
 ```
 EXEC_CMD: bash -c export PATH=/command:${PATH}; env
 declare -x HOME="/root"
-declare -x HOSTNAME="ec2832e8d244"
+declare -x HOSTNAME="216e626bf605"
 declare -x OLDPWD
 declare -x PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 declare -x PWD="/root"
@@ -134,17 +233,66 @@ declare -x TERM="xterm"
 Here's the events as reported by `docker events`
 
 ```
-2022-03-10T15:06:51.155668400-06:00 container exec_create: bash -c export PATH=/command:${PATH}; env ec2832e8d244ad1954fa877f33de503f949c9e59f6768ce49494245a58866b0a (execID=82a0baf0873f574ef59eda15b49ffa301d745ba0b015dfbab971f27e5e2f776d, image=dde, name=nervous_leavitt)
-2022-03-10T15:06:51.171601600-06:00 container exec_start: bash -c export PATH=/command:${PATH}; env ec2832e8d244ad1954fa877f33de503f949c9e59f6768ce49494245a58866b0a (execID=82a0baf0873f574ef59eda15b49ffa301d745ba0b015dfbab971f27e5e2f776d, image=dde, name=nervous_leavitt)
-2022-03-10T15:06:51.234342500-06:00 container exec_die ec2832e8d244ad1954fa877f33de503f949c9e59f6768ce49494245a58866b0a (execID=82a0baf0873f574ef59eda15b49ffa301d745ba0b015dfbab971f27e5e2f776d, exitCode=0, image=dde, name=nervous_leavitt)
+2022-03-11T17:22:53.681556700-06:00 container exec_create: bash -c export PATH=/command:${PATH}; env 216e626bf60550b9d9fc0ca28051d673f24ea3f277ebc71ccc82ea5a77452960 (execID=ce085f9cca823a29d1563d49decf6e903ca5c445fa64af3336c6f5ae90ed384f, image=dde, name=stupefied_swartz)
+2022-03-11T17:22:53.695652900-06:00 container exec_start: bash -c export PATH=/command:${PATH}; env 216e626bf60550b9d9fc0ca28051d673f24ea3f277ebc71ccc82ea5a77452960 (execID=ce085f9cca823a29d1563d49decf6e903ca5c445fa64af3336c6f5ae90ed384f, image=dde, name=stupefied_swartz)
+2022-03-11T17:22:53.765032000-06:00 container exec_die 216e626bf60550b9d9fc0ca28051d673f24ea3f277ebc71ccc82ea5a77452960 (execID=ce085f9cca823a29d1563d49decf6e903ca5c445fa64af3336c6f5ae90ed384f, exitCode=0, image=dde, name=stupefied_swartz)
 ```
 
-### WTF, here's the original working example and the above non-working one . They both logged the same command string to Docker Events
+Grab the execID from the events log above, and take a look at the ProcessConfig for the Exec instance.
+
+```sh
+EXEC_ID=ce085f9cca823a29d1563d49decf6e903ca5c445fa64af3336c6f5ae90ed384f
+curl -s -XGET --unix-socket /var/run/docker.sock "http://localhost/exec/${EXEC_ID}/json" | jq '.ProcessConfig'
+```
+
+```json
+{
+  "tty": true,
+  "entrypoint": "bash",
+  "arguments": [
+    "-c",
+    "export",
+    "PATH=/command:${PATH};",
+    "env"
+  ],
+  "privileged": false
+}
+```
+
+Same problem as the experiment above
+
+### Docker Events command strings match when "arguments" structure does not.
+
+Here's the original working and last non working experiments' Docker Events log lines stacked on each other. The command strings in each match
 
 ```
-2022-03-10T14:58:44.112109700-06:00 container exec_create: bash -c export PATH=/command:${PATH}; env ec2832e8d244ad1954fa877f33de503f949c9e59f6768ce49494245a58866b0a (execID=190378aaf466703d0ecca7d06f592e078567796fe66551d9effb9ca093531f80, image=dde, name=nervous_leavitt)
-2022-03-10T15:06:51.155668400-06:00 container exec_create: bash -c export PATH=/command:${PATH}; env ec2832e8d244ad1954fa877f33de503f949c9e59f6768ce49494245a58866b0a (execID=82a0baf0873f574ef59eda15b49ffa301d745ba0b015dfbab971f27e5e2f776d, image=dde, name=nervous_leavitt)
+2022-03-11T17:03:20.990915800-06:00 container exec_create: bash -c export PATH=/command:${PATH}; env 216e626bf60550b9d9fc0ca28051d673f24ea3f277ebc71ccc82ea5a77452960 (execID=22429260c252a1c8461ad22ef34e2105e2c722504b836e713041e445a600cfeb, image=dde, name=stupefied_swartz)
+2022-03-11T17:22:53.681556700-06:00 container exec_create: bash -c export PATH=/command:${PATH}; env 216e626bf60550b9d9fc0ca28051d673f24ea3f277ebc71ccc82ea5a77452960 (execID=ce085f9cca823a29d1563d49decf6e903ca5c445fa64af3336c6f5ae90ed384f, image=dde, name=stupefied_swartz)
 ```
+
+However the structure of `"arguments"` in the ProcessConfigs are very different.
+
+Working original:
+
+```json
+  "arguments": [
+    "-c",
+    "export PATH=/command:${PATH}; env"
+  ],
+```
+
+Last non-working:
+
+```json
+  "arguments": [
+    "-c",
+    "export",
+    "PATH=/command:${PATH};",
+    "env"
+  ],
+```
+
+So maybe the path forward is using `curl` directly so we have control over the structure of `"arguments"`. Not sure what's really happening, but currently is seems that quotes in a bash script get stripped away before being passed to `docker exec`.
 
 ## Using curl
 
@@ -171,15 +319,15 @@ Take note of the `Cmd` array above:
 
 `[ "bash", "-c",  "export PATH=/command:${PATH}; env" ]`
 
- Following the JSON form for Dockerfile's `CMD`, we have `[ command, arg1, arg2 ]`. 
+Following the JSON form for Dockerfile's `CMD`, we have `[ command, arg1, arg2 ]`. 
 
 In this case:
 
 * command is `bash`
 * arg1 is `-c`
-* arg2 is the entirety of commands we want to pass to the new `bash` instance
+* arg2 is the entirety of commands we want to pass to the new `bash` instance.
 
-
+We saw that that was the structure of the `"arguments"` array in the experiments above.
 
 These were helpful for trouble shooting requests.
 
@@ -189,13 +337,13 @@ These were helpful for trouble shooting requests.
 This one didn't work. `${PATH}` got interpolated in the local shell.
 
 ```sh
-#curl -i -XPOST --unix-socket /var/run/docker.sock -d "{\"AttachStdin\": false, \"AttachStdout\": true, \"AttachStderr\": true, \"DetachKeys\": \"ctrl-p,ctrl-q\", \"Tty\": false, \"Cmd\": [ \"bash\", \"-c\",  \"export PATH=/command:${PATH}; env\" ]}" -H "Content-Type: application/json" "http://localhost/containers/ec2832e8d244ad1954fa877f33de503f949c9e59f6768ce49494245a58866b0a/exec"
+#curl -i -XPOST --unix-socket /var/run/docker.sock -d "{\"AttachStdin\": false, \"AttachStdout\": true, \"AttachStderr\": true, \"DetachKeys\": \"ctrl-p,ctrl-q\", \"Tty\": false, \"Cmd\": [ \"bash\", \"-c\",  \"export PATH=/command:${PATH}; env\" ]}" -H "Content-Type: application/json" "http://localhost/containers/${DDE_ID}/exec"
 ```
 
 This one worked fine.
 
 ```sh
-curl -i -XPOST --unix-socket /var/run/docker.sock -d '{"AttachStdin": false, "AttachStdout": true, "AttachStderr": true, "DetachKeys": "ctrl-p,ctrl-q", "Tty": false, "Cmd": [ "bash", "-c",  "export PATH=/command:${PATH}; env" ]}' -H "Content-Type: application/json" "http://localhost/containers/ec2832e8d244ad1954fa877f33de503f949c9e59f6768ce49494245a58866b0a/exec"
+curl -i -XPOST --unix-socket /var/run/docker.sock -d '{"AttachStdin": false, "AttachStdout": true, "AttachStderr": true, "DetachKeys": "ctrl-p,ctrl-q", "Tty": false, "Cmd": [ "bash", "-c",  "export PATH=/command:${PATH}; env" ]}' -H "Content-Type: application/json" "http://localhost/containers/${DDE_ID}/exec"
 ```
 
 Here's the output.
@@ -203,13 +351,13 @@ Here's the output.
 ```
 Api-Version: 1.41
 Content-Type: application/json
-Date: Fri, 11 Mar 2022 18:32:57 GMT
+Date: Fri, 11 Mar 2022 23:46:50 GMT
 Docker-Experimental: true
 Ostype: linux
 Server: Docker/20.10.12 (linux)
 Transfer-Encoding: chunked
 
-{"Id":"0f8f4961f0700d344d203760fb6a42711006dc6c2e0813c524c3a2a6783a76c2"}
+{"Id":"c8e52d399e6eea528849bbbb10e0c08e1da0746d32da969b58379157c3a9ca96"}
 ```
 
 ### Start the exec instance
@@ -225,10 +373,11 @@ Here's the JSON payload we need to start an exec instance.
 Here's the curl statement to start the exec instance.
 
 ```sh
-curl -i -XPOST --output - --unix-socket /var/run/docker.sock -d '{"Detach": false, "Tty": false}' -H "Content-Type: application/json" "http://localhost/exec/0f8f4961f0700d344d203760fb6a42711006dc6c2e0813c524c3a2a6783a76c2/start"
+EXEC_ID=c8e52d399e6eea528849bbbb10e0c08e1da0746d32da969b58379157c3a9ca96
+curl -i -XPOST --output - --unix-socket /var/run/docker.sock -d '{"Detach": false, "Tty": false}' -H "Content-Type: application/json" "http://localhost/exec/${EXEC_ID}/start"
 ```
 
-Here's the output. The output is binary, and appears to have some non printable characters in it.
+Here's the output. The output is binary, and appears to have some non printable characters in it. But hey! It's got `/command` in the `PATH`!
 
 ```
 HTTP/1.1 200 OK
@@ -249,22 +398,47 @@ PATH=/command:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 _=/usr/bin/env
 ```
 
-### Inspect an exec instance
+### Try another one
+
+Let's make another one, but capture the Exec Id in a variable. We'll silence the extra info by removing `-i` and adding `-s` to `curl`.
 
 ```sh
-curl -XGET --unix-socket /var/run/docker.sock "http://localhost/exec/0f8f4961f0700d344d203760fb6a42711006dc6c2e0813c524c3a2a6783a76c2/json" | jq
+EXEC_ID=$(curl -s -XPOST --unix-socket /var/run/docker.sock -d '{"AttachStdin": false, "AttachStdout": true, "AttachStderr": true, "DetachKeys": "ctrl-p,ctrl-q", "Tty": false, "Cmd": [ "bash", "-c",  "export PATH=/command:${PATH}; env" ]}' -H "Content-Type: application/json" "http://localhost/containers/${DDE_ID}/exec" | jq -r ".Id")
+echo $EXEC_ID
+```
+
+Now run it. We'll also need `-r` for `jq` to remove double quotes from `Id`.
+
+```sh
+curl -s -XPOST --output - --unix-socket /var/run/docker.sock -d '{"Detach": false, "Tty": false}' -H "Content-Type: application/json" "http://localhost/exec/${EXEC_ID}/start"
+```
+
+Here's the output:
+
+```
+�HOSTNAME=216e626bf605
+PWD=/root
+HOME=/root
+SHLVL=1
+PATH=/command:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+_=/usr/bin/env
+```
+
+### Inspect an exec instance
+
+This is a great little insight I came across while RTFMing after the first couple times through this article. I went back and used it to glean more information from the original experiments.
+
+```sh
+curl -s -XGET --unix-socket /var/run/docker.sock "http://localhost/exec/${EXEC_ID}/json" | jq
 ```
 
 Here's the output.
 
-```
-  % Total    % Received % Xferd  Average Speed   Time    Time     Time  Current
-                                 Dload  Upload   Total   Spent    Left  Speed
-100   411    0   411    0     0   200k      0 --:--:-- --:--:-- --:--:--  200k
+```json
 {
-  "ID": "0f8f4961f0700d344d203760fb6a42711006dc6c2e0813c524c3a2a6783a76c2",
+  "ID": "696b3971de31245cdc1bfdecc645d4589b41ef4a95662d445a1206e373c8809c",
   "Running": false,
-  "ExitCode": null,
+  "ExitCode": 0,
   "ProcessConfig": {
     "tty": false,
     "entrypoint": "bash",
@@ -278,9 +452,9 @@ Here's the output.
   "OpenStderr": true,
   "OpenStdout": true,
   "CanRemove": false,
-  "ContainerID": "ec2832e8d244ad1954fa877f33de503f949c9e59f6768ce49494245a58866b0a",
+  "ContainerID": "216e626bf60550b9d9fc0ca28051d673f24ea3f277ebc71ccc82ea5a77452960",
   "DetachKeys": "EBE=",
-  "Pid": 0
+  "Pid": 53321
 }
 ```
 
