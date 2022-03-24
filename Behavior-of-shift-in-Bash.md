@@ -51,37 +51,40 @@ $1:  fox
 
 Next, I wanted to see the behavior when there was nothing to shift.
 
-Here's a little wrapper function around `shift` so we can look at the return code based on whether or not an argument is passed in.
+Here's a function around `shift` so we can examine its return code based on whether or not an argument is passed in.
 
 ```sh
 shift_it() {
+  arg="$1"
   shift
-  return $?
+  if [[ $? -ne 0 ]]; then
+    echo no args given
+  else
+    echo the argument was "$arg"
+  fi
 }
 ```
 
 And now let's try it out. Here's a call with an argument.
 
 ```sh
-shift_it an_argument
-echo return code: $?
+shift_it foobar
 ```
 
-The result is a zero, which means no error.
+`shift` returns a zero, so we see the following message including the argument.
 
 ```
-return code: 0
+the argument was foobar
 ```
 
 Here's a call with no argument.
 
 ```sh
 shift_it
-echo return code: $?
 ```
 
 The result is a one, which indicates an error.
 
 ```
-return code: 1
+no args given
 ```
