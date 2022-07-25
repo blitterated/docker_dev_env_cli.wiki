@@ -2,7 +2,7 @@ Here's a fun little excersize with `socat` and Docker API's local unix socket. W
 
 ## Setting up the container
 
-Start a new Ubuntu container in daemon mode, and capture its id in a variable.
+Start a new Ubuntu container in daemon mode.
 
 ```sh
 docker run -itd --rm ubuntu /bin/bash
