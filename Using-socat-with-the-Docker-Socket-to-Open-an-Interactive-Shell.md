@@ -341,7 +341,7 @@ Server: Docker/20.10.13 (linux)
 root@b45a32737b11:/#
 ```
 
-I'm not sure yet why some things are printed twice. Let's try running `ls` on `/root`. There will be one or two oddball characters in the output since where on a raw binary connection.
+I'm not sure yet why some things are printed twice. Let's try running `ls` on `/root`. There will be one or two oddball characters in the output since we're on a raw binary connection.
 
 ```
 root@b45a32737b11:/# ls
